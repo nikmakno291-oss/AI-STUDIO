@@ -19,13 +19,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arm.aichat.AiChat
+import com.arm.aichat.InferenceEngine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
 
-data class Model(val name: String, val details: String, val size: String, val url: String)
+data class Model(val name: String, val details: String, val size: String, val filename: String, val url: String)
 
 private val models = listOf(
     Model("Qwen 2.5 0.5B", "Лёгкая модель · GGUF Q4_K_M", "≈ 400 МБ",
+        "qwen2.5-0.5b-instruct-q4_k_m.gguf",
         "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
     Model("SmolLM2 360M", "Компактная модель · GGUF Q4_K_M", "≈ 250 МБ",
+        "smollm2-360m-instruct-q4_k_m.gguf",
         "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf")
 )
 
@@ -40,54 +47,145 @@ class MainActivity : ComponentActivity() {
 private fun StudioScreen(context: Context) {
     var tab by remember { mutableStateOf("Модели") }
     var status by remember { mutableStateOf("Модели скачиваются прямо в приложение") }
+    var engine by remember { mutableStateOf<InferenceEngine?>(null) }
+    var selectedModel by remember { mutableStateOf<String?>(null) }
+    var prompt by remember { mutableStateOf("") }
+    var generating by remember { mutableStateOf(false) }
+    val messages = remember { mutableStateListOf<Pair<String, String>>() }
+    val scope = rememberCoroutineScope()
     val bg = Brush.verticalGradient(listOf(Color(0xFF17152F), Color(0xFF090B16)))
+
+    LaunchedEffect(Unit) {
+        try {
+            engine = AiChat.getInferenceEngine(context.applicationContext)
+            status = "Локальный движок запускается…"
+        } catch (e: Exception) {
+            status = "Ошибка запуска движка: " + (e.message ?: "неизвестная ошибка")
+        }
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF9B8CFF), secondary = Color(0xFF54D6E8))) {
         Column(Modifier.fillMaxSize().background(bg).padding(18.dp)) {
             Text("AI STUDIO", fontSize = 28.sp, color = Color.White)
-            Text("Твоя локальная библиотека ИИ", color = Color(0xFFB8B5D2))
-            Spacer(Modifier.height(18.dp))
+            Text("Локальная библиотека ИИ", color = Color(0xFFB8B5D2))
+            Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Модели", "Загрузки", "Чат").forEach { item ->
                     FilterChip(selected = tab == item, onClick = { tab = item }, label = { Text(item) })
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(status, color = Color(0xFFB8B5D2), fontSize = 12.sp)
-            if (tab == "Модели") {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(Modifier.height(10.dp))
+            Text(status, color = Color(0xFF73DCEB), fontSize = 12.sp)
+            when (tab) {
+                "Модели" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(models) { model ->
+                        val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), model.filename)
+                        val downloaded = file.exists() && file.length() > 0
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D)), shape = RoundedCornerShape(18.dp)) {
                             Column(Modifier.padding(16.dp)) {
                                 Text(model.name, color = Color.White, fontSize = 19.sp)
                                 Text(model.details, color = Color(0xFFB8B5D2))
-                                Text(model.size, color = Color(0xFF73DCEB))
+                                Text(model.size + if (downloaded) " · Скачана" else " · Не скачана", color = Color(0xFF73DCEB))
                                 Spacer(Modifier.height(10.dp))
-                                Button(onClick = {
-                                    try {
-                                        val filename = model.url.substringAfterLast('/').substringBefore('?')
-                                        val request = DownloadManager.Request(Uri.parse(model.url))
-                                            .setTitle(model.name)
-                                            .setDescription("Загрузка модели AI STUDIO")
-                                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, filename)
-                                        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                        manager.enqueue(request)
-                                        status = "Загрузка добавлена: " + model.name
-                                    } catch (e: Exception) {
-                                        status = "Не удалось начать загрузку: " + (e.message ?: "ошибка")
-                                    }
-                                }) { Text("Скачать в приложение") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        try {
+                                            val request = DownloadManager.Request(Uri.parse(model.url))
+                                                .setTitle(model.name)
+                                                .setDescription("Загрузка модели AI STUDIO")
+                                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, model.filename)
+                                            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                            manager.enqueue(request)
+                                            status = "Загрузка добавлена: " + model.name
+                                        } catch (e: Exception) {
+                                            status = "Ошибка загрузки: " + (e.message ?: "ошибка")
+                                        }
+                                    }) { Text(if (downloaded) "Скачать ещё раз" else "Скачать") }
+                                    Button(enabled = downloaded && !generating, onClick = {
+                                        scope.launch {
+                                            val localEngine = engine
+                                            if (localEngine == null) {
+                                                status = "Движок ещё запускается"
+                                                return@launch
+                                            }
+                                            try {
+                                                status = "Ожидание готовности движка…"
+                                                while (localEngine.state.value is InferenceEngine.State.Uninitialized ||
+                                                    localEngine.state.value is InferenceEngine.State.Initializing) delay(250)
+                                                if (localEngine.state.value is InferenceEngine.State.Error) {
+                                                    error("Не удалось инициализировать llama.cpp")
+                                                }
+                                                status = "Загрузка модели в память…"
+                                                localEngine.loadModel(file.absolutePath)
+                                                localEngine.setSystemPrompt("Ты — локальный помощник AI STUDIO. Отвечай полезно и понятно.")
+                                                selectedModel = model.name
+                                                messages.clear()
+                                                messages.add("AI STUDIO" to ("Модель " + model.name + " загружена. Можно общаться офлайн."))
+                                                status = "Модель готова · работает без интернета"
+                                                tab = "Чат"
+                                            } catch (e: Exception) {
+                                                status = "Ошибка загрузки модели: " + (e.message ?: "неизвестная ошибка")
+                                            }
+                                        }
+                                    }) { Text("Запустить") }
+                                }
                             }
                         }
                     }
                 }
-            } else {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D))) {
-                    Text(
-                        if (tab == "Чат") "Чат и запуск моделей появятся после подключения локального движка llama.cpp."
-                        else "Загруженные GGUF-файлы сохраняются в приватной папке приложения. Управление загрузками будет расширено.",
-                        color = Color.White, modifier = Modifier.padding(18.dp)
-                    )
+                "Загрузки" -> Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D))) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text("Файлы моделей", color = Color.White)
+                        models.forEach { model ->
+                            val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), model.filename)
+                            Text(model.name + if (file.exists()) " · " + (file.length() / 1024 / 1024) + " МБ" else " · нет файла",
+                                color = Color(0xFFB8B5D2), modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                }
+                else -> {
+                    Text(selectedModel?.let { "Модель: " + it } ?: "Сначала скачай и запусти модель во вкладке «Модели».",
+                        color = Color.White)
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(messages) { (speaker, message) ->
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D))) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(speaker, color = Color(0xFF73DCEB), fontSize = 12.sp)
+                                    Text(message, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = prompt, onValueChange = { prompt = it },
+                            modifier = Modifier.weight(1f), placeholder = { Text("Напиши сообщение…") },
+                            enabled = selectedModel != null && !generating, maxLines = 3)
+                        Button(enabled = selectedModel != null && !generating && prompt.isNotBlank(), onClick = {
+                            val userText = prompt.trim()
+                            prompt = ""
+                            messages.add("Ты" to userText)
+                            messages.add("ИИ" to "")
+                            generating = true
+                            scope.launch {
+                                try {
+                                    val localEngine = engine ?: error("Движок не готов")
+                                    val answer = StringBuilder()
+                                    localEngine.sendUserPrompt(userText, 384).collect { token ->
+                                        answer.append(token)
+                                        messages[messages.lastIndex] = "ИИ" to answer.toString()
+                                    }
+                                    status = "Ответ создан локально"
+                                } catch (e: Exception) {
+                                    status = "Ошибка генерации: " + (e.message ?: "ошибка")
+                                    messages[messages.lastIndex] = "AI STUDIO" to ("Не удалось создать ответ: " + (e.message ?: "ошибка"))
+                                } finally {
+                                    generating = false
+                                }
+                            }
+                        }) { Text("Отправить") }
+                    }
                 }
             }
         }
