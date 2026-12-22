@@ -1,26 +1,25 @@
 # AI STUDIO
 
-AI STUDIO is an Android-first desktop companion project for downloading and managing open-weight GGUF language models.
+AI STUDIO is an Android-first model library with a Windows desktop companion.
 
-## Current features
-- Model catalog with compact starter models.
-- Downloads begin inside the application; no browser hand-off.
-- Windows model files are saved to `%USERPROFILE%\\AI-STUDIO\\models`.
-- Windows downloads run in the background with progress shown in the GUI.
-- Windows executable is packaged with PyInstaller's `--windowed` option, so it does not open a CMD window.
-- Android downloads use Android DownloadManager and are stored in the app's private external-files directory.
+## Windows
+- Browse and download GGUF models inside the application.
+- Load a downloaded GGUF file into the bundled CPU inference runtime (llama-cpp-python).
+- Chat locally; inference does not require an API key or internet connection once the model is downloaded.
+- Model downloads and inference run in background workers; progress and errors are shown in the GUI.
+- The executable is packaged with PyInstaller `--windowed`; no CMD window is opened.
 
-## Important status
-This repository currently provides the model catalog and download manager. **Local AI inference/chat is not yet implemented.** Downloading a GGUF file does not mean the model can already answer prompts. The next engineering milestone is integrating llama.cpp on Windows and Android, then adding real chat, model loading/unloading, memory checks, and multi-model conversations. Do not rely on the app as an offline chatbot until that integration is complete.
+Windows model files are stored in `%USERPROFILE%\\AI-STUDIO\\models`. The initial small models are intended for low-resource testing; actual speed and memory use depend on the computer.
 
-The listed Hugging Face model URLs are example sources and should be tested in CI/device testing before treating downloads as verified.
+## Android
+The Android app currently provides the model catalog and in-app downloads. **Android local inference is not integrated yet.** The Android chat tab must not be described as a working offline model runner until a native llama.cpp Android runtime is added and tested.
 
 ## Build
-- Android: open `android/` in Android Studio, or use the GitHub Actions workflow.
-- Windows: `python -m pip install -r windows/requirements.txt`, then `pyinstaller --clean --onefile --windowed --name AI-STUDIO windows/main.py`.
+- Android: open `android/` in Android Studio or use GitHub Actions.
+- Windows: `python -m pip install -r windows/requirements.txt`, then `pyinstaller --clean --onefile --windowed --collect-all llama_cpp --name AI-STUDIO windows/main.py`.
 
 ## Automated builds
 GitHub Actions runs on pushes to the default branch, manual dispatch, and version tags. APK and EXE are uploaded as workflow artifacts. A GitHub Release with both files is created for tags such as `v0.1.0`.
 
 ## Model licensing
-Model weights are hosted by their respective publishers. Review each model's license and terms before use or redistribution. AI STUDIO does not bundle model weights.
+Model weights are hosted by their respective publishers. Review each model's license and terms before use or redistribution. AI STUDIO downloads model files for the user; model weights are not bundled.
