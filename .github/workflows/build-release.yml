@@ -43,10 +43,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install packager
+      - name: Install CPU inference runtime and packager
         run: python -m pip install -r windows/requirements.txt
-      - name: Build GUI executable (without CMD window)
-        run: pyinstaller --clean --onefile --windowed --name AI-STUDIO windows/main.py
+      - name: Build GUI executable (no CMD window)
+        run: pyinstaller --clean --onefile --windowed --collect-all llama_cpp --name AI-STUDIO windows/main.py
       - uses: actions/upload-artifact@v4
         with:
           name: AI-STUDIO-Windows-EXE
