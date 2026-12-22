@@ -1,0 +1,69 @@
+name: Build AI STUDIO
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses
+      - name: Build APK
+        working-directory: android
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          /tmp/gradle-8.9/bin/gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AI-STUDIO-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packager
+        run: python -m pip install -r windows/requirements.txt
+      - name: Build EXE
+        run: pyinstaller --onefile --windowed --name AI-STUDIO windows/main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AI-STUDIO-Windows-EXE
+          path: dist/AI-STUDIO.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AI-STUDIO-Android-APK
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: AI-STUDIO-Windows-EXE
+          path: release
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/app-debug.apk
+            release/AI-STUDIO.exe
+          generate_release_notes: true
