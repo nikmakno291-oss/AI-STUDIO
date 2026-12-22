@@ -1,7 +1,7 @@
-"""AI STUDIO — Windows desktop model library.
+"""AI STUDIO — Windows desktop app with local GGUF inference.
 
-Downloads GGUF files inside the app. No console window is required.
-Local model inference is intentionally not advertised until llama.cpp is integrated.
+All model downloads and chat interactions stay inside the GUI.
+llama-cpp-python runs inference locally; no API key or network is used for chat.
 """
 from __future__ import annotations
 
@@ -11,18 +11,23 @@ import threading
 import urllib.request
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
+
+try:
+    from llama_cpp import Llama
+except Exception:
+    Llama = None
 
 MODELS = [
     {
         "name": "Qwen 2.5 0.5B Instruct",
-        "details": "Очень компактная модель · GGUF Q4_K_M · ориентир 400 МБ",
+        "details": "Компактная модель · GGUF Q4_K_M · около 400 МБ",
         "filename": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
         "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
     },
     {
         "name": "SmolLM2 360M Instruct",
-        "details": "Лёгкая модель · GGUF Q4_K_M · ориентир 250 МБ",
+        "details": "Лёгкая модель · GGUF Q4_K_M · около 250 МБ",
         "filename": "smollm2-360m-instruct-q4_k_m.gguf",
         "url": "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf",
     },
@@ -41,73 +46,123 @@ class StudioApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("AI STUDIO")
-        self.root.geometry("760x590")
-        self.root.minsize(650, 500)
+        self.root.geometry("850x680")
+        self.root.minsize(700, 560)
         self.root.configure(bg=BG)
         self.events: queue.Queue = queue.Queue()
         self.busy: set[str] = set()
+        self.engine = None
+        self.engine_path: Path | None = None
+        self.history: list[dict[str, str]] = []
         self.status = tk.StringVar(value="Библиотека моделей готова")
+        self.selected = tk.StringVar()
         self._build()
         self.refresh()
         self.root.after(100, self.process_events)
 
     def _build(self):
         header = tk.Frame(self.root, bg=BG)
-        header.pack(fill="x", padx=28, pady=(24, 8))
+        header.pack(fill="x", padx=26, pady=(20, 8))
         tk.Label(header, text="AI STUDIO", bg=BG, fg=TEXT,
-                 font=("Segoe UI", 27, "bold")).pack(anchor="w")
-        tk.Label(header, text="Локальная библиотека моделей",
-                 bg=BG, fg=MUTED, font=("Segoe UI", 11)).pack(anchor="w")
+                 font=("Segoe UI", 25, "bold")).pack(anchor="w")
+        tk.Label(header, text="Локальные модели · без облачного API",
+                 bg=BG, fg=MUTED, font=("Segoe UI", 10)).pack(anchor="w")
 
-        nav = tk.Frame(self.root, bg=BG)
-        nav.pack(fill="x", padx=28, pady=(12, 8))
-        tk.Label(nav, text="МОДЕЛИ", bg=BG, fg=CYAN,
-                 font=("Segoe UI", 10, "bold")).pack(side="left")
-        tk.Button(nav, text="Открыть папку", command=self.open_folder,
-                  bg="#343454", fg=TEXT, relief="flat", padx=12, pady=7,
-                  activebackground="#454568").pack(side="right")
+        tabs = tk.Frame(self.root, bg=BG)
+        tabs.pack(fill="x", padx=26, pady=(10, 10))
+        self.models_panel = tk.Frame(self.root, bg=BG)
+        self.chat_panel = tk.Frame(self.root, bg=BG)
+        tk.Button(tabs, text="Библиотека моделей", command=self.show_models,
+                  bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left")
+        tk.Button(tabs, text="Чат", command=self.show_chat,
+                  bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left", padx=8)
 
-        self.cards = tk.Frame(self.root, bg=BG)
-        self.cards.pack(fill="both", expand=True, padx=24, pady=8)
+        self._build_models()
+        self._build_chat()
 
-        footer = tk.Frame(self.root, bg=PANEL, padx=16, pady=12)
-        footer.pack(fill="x", side="bottom", padx=24, pady=20)
+        footer = tk.Frame(self.root, bg=PANEL, padx=14, pady=10)
+        footer.pack(fill="x", side="bottom", padx=22, pady=16)
         tk.Label(footer, textvariable=self.status, bg=PANEL, fg=CYAN,
-                 font=("Segoe UI", 10), wraplength=650,
-                 justify="left").pack(anchor="w")
-        tk.Label(footer,
-                 text="Офлайн-запуск моделей появится после подключения движка llama.cpp.",
-                 bg=PANEL, fg=MUTED, font=("Segoe UI", 9),
-                 wraplength=650).pack(anchor="w", pady=(5, 0))
+                 font=("Segoe UI", 9), wraplength=760, justify="left").pack(anchor="w")
+
+        self.show_models()
+
+    def _build_models(self):
+        tk.Label(self.models_panel, text="Модели на устройстве",
+                 bg=BG, fg=TEXT, font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=(4, 10))
+        self.cards = tk.Frame(self.models_panel, bg=BG)
+        self.cards.pack(fill="both", expand=True)
+        tk.Label(self.models_panel,
+                 text="Для ответа без интернета скачай модель и нажми «Загрузить в память».",
+                 bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=760).pack(anchor="w", pady=8)
+
+    def _build_chat(self):
+        tk.Label(self.chat_panel, text="Локальный чат",
+                 bg=BG, fg=TEXT, font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=(4, 8))
+        selector = tk.Frame(self.chat_panel, bg=BG)
+        selector.pack(fill="x", pady=(0, 8))
+        self.model_combo = ttk.Combobox(selector, textvariable=self.selected,
+                                        state="readonly", width=48)
+        self.model_combo.pack(side="left", padx=(0, 8))
+        tk.Button(selector, text="Загрузить в память", command=self.load_selected,
+                  bg=ACCENT, fg="white", relief="flat", padx=12, pady=7).pack(side="left")
+        self.chat = tk.Text(self.chat_panel, bg=PANEL, fg=TEXT, insertbackground=TEXT,
+                            relief="flat", wrap="word", font=("Segoe UI", 10),
+                            padx=12, pady=12, state="disabled")
+        self.chat.pack(fill="both", expand=True)
+        composer = tk.Frame(self.chat_panel, bg=BG)
+        composer.pack(fill="x", pady=(10, 0))
+        self.prompt = tk.Entry(composer, bg="#292a48", fg=TEXT,
+                               insertbackground=TEXT, relief="flat",
+                               font=("Segoe UI", 10))
+        self.prompt.pack(side="left", fill="x", expand=True, ipady=10, padx=(0, 8))
+        self.prompt.bind("<Return>", lambda _event: self.send_message())
+        tk.Button(composer, text="Отправить", command=self.send_message,
+                  bg=ACCENT, fg="white", relief="flat", padx=16, pady=8).pack(side="right")
+
+    def show_models(self):
+        self.chat_panel.pack_forget()
+        self.models_panel.pack(fill="both", expand=True, padx=26, pady=4)
+
+    def show_chat(self):
+        self.models_panel.pack_forget()
+        self.chat_panel.pack(fill="both", expand=True, padx=26, pady=4)
+        self.refresh()
 
     def refresh(self):
-        for child in self.cards.winfo_children():
-            child.destroy()
+        if hasattr(self, "cards"):
+            for child in self.cards.winfo_children():
+                child.destroy()
         MODEL_DIR.mkdir(parents=True, exist_ok=True)
+        available = []
         for model in MODELS:
             path = MODEL_DIR / model["filename"]
             downloaded = path.is_file() and path.stat().st_size > 0
-            card = tk.Frame(self.cards, bg=PANEL, padx=18, pady=15)
-            card.pack(fill="x", pady=7)
+            if downloaded:
+                available.append(model["name"])
+            card = tk.Frame(self.cards, bg=PANEL, padx=16, pady=13)
+            card.pack(fill="x", pady=6)
             left = tk.Frame(card, bg=PANEL)
             left.pack(side="left", fill="both", expand=True)
             tk.Label(left, text=model["name"], bg=PANEL, fg=TEXT,
-                     font=("Segoe UI", 12, "bold")).pack(anchor="w")
+                     font=("Segoe UI", 11, "bold")).pack(anchor="w")
             tk.Label(left, text=model["details"], bg=PANEL, fg=MUTED,
-                     font=("Segoe UI", 9)).pack(anchor="w", pady=(4, 0))
-            state = "Скачана" if downloaded else "Не скачана"
-            tk.Label(left, text=state, bg=PANEL,
-                     fg=CYAN if downloaded else MUTED,
-                     font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(7, 0))
+                     font=("Segoe UI", 9)).pack(anchor="w", pady=(3, 0))
+            tk.Label(left, text="Скачана" if downloaded else "Не скачана",
+                     bg=PANEL, fg=CYAN if downloaded else MUTED,
+                     font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(5, 0))
             button = tk.Button(
                 card, text="Скачано" if downloaded else "Скачать",
                 state="disabled" if downloaded or model["filename"] in self.busy else "normal",
                 command=lambda item=model: self.start_download(item),
                 bg="#4a456d" if downloaded else ACCENT, fg="white",
-                relief="flat", padx=16, pady=8,
-                activebackground="#a79aff"
+                relief="flat", padx=15, pady=7
             )
-            button.pack(side="right", padx=(12, 0))
+            button.pack(side="right", padx=(10, 0))
+        if hasattr(self, "model_combo"):
+            self.model_combo["values"] = available
+            if self.selected.get() not in available:
+                self.selected.set(available[0] if available else "")
 
     def start_download(self, model):
         key = model["filename"]
@@ -122,15 +177,13 @@ class StudioApp:
         target = MODEL_DIR / model["filename"]
         temporary = target.with_suffix(target.suffix + ".part")
         try:
-            request = urllib.request.Request(
-                model["url"], headers={"User-Agent": "AI-STUDIO/0.1"}
-            )
+            request = urllib.request.Request(model["url"], headers={"User-Agent": "AI-STUDIO/0.1"})
             with urllib.request.urlopen(request, timeout=30) as response:
                 total = int(response.headers.get("Content-Length") or 0)
                 received = 0
                 with temporary.open("wb") as output:
                     while True:
-                        chunk = response.read(1024 * 256)
+                        chunk = response.read(256 * 1024)
                         if not chunk:
                             break
                         output.write(chunk)
@@ -139,15 +192,69 @@ class StudioApp:
             if not temporary.exists() or temporary.stat().st_size == 0:
                 raise RuntimeError("Сервер вернул пустой файл")
             temporary.replace(target)
-            self.events.put(("done", model["name"], str(target)))
+            self.events.put(("done", model["name"]))
         except Exception as exc:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
+            temporary.unlink(missing_ok=True)
             self.events.put(("error", model["name"], str(exc)))
         finally:
-            self.events.put(("unlock", key_name(model)))
+            self.events.put(("unlock", model["filename"]))
+
+    def load_selected(self):
+        name = self.selected.get()
+        model = next((item for item in MODELS if item["name"] == name), None)
+        if model is None:
+            messagebox.showinfo("AI STUDIO", "Сначала скачай GGUF-модель.")
+            return
+        if Llama is None:
+            messagebox.showerror(
+                "Локальный движок не найден",
+                "В этой сборке отсутствует llama-cpp-python. Переустанови приложение из сборки с движком."
+            )
+            return
+        path = MODEL_DIR / model["filename"]
+        if not path.is_file():
+            messagebox.showerror("AI STUDIO", "Файл модели не найден.")
+            return
+        self.status.set("Загрузка модели в оперативную память…")
+        threading.Thread(target=self.load_worker, args=(path,), daemon=True).start()
+
+    def load_worker(self, path: Path):
+        try:
+            engine = Llama(model_path=str(path), n_ctx=2048, n_threads=max(1, (os.cpu_count() or 2) - 1), verbose=False)
+            self.events.put(("loaded", path, engine))
+        except Exception as exc:
+            self.events.put(("load_error", str(exc)))
+
+    def send_message(self):
+        prompt = self.prompt.get().strip()
+        if not prompt:
+            return
+        if self.engine is None:
+            messagebox.showinfo("AI STUDIO", "Выбери скачанную модель и нажми «Загрузить в память».")
+            return
+        self.prompt.delete(0, "end")
+        self.append_chat("Ты", prompt)
+        self.history.append({"role": "user", "content": prompt})
+        self.status.set("Модель генерирует ответ локально…")
+        threading.Thread(target=self.generate_worker, daemon=True).start()
+
+    def generate_worker(self):
+        try:
+            result = self.engine.create_chat_completion(
+                messages=self.history[-12:],
+                max_tokens=256,
+                temperature=0.7,
+            )
+            answer = result["choices"][0]["message"]["content"] or "(пустой ответ)"
+            self.events.put(("answer", answer))
+        except Exception as exc:
+            self.events.put(("generation_error", str(exc)))
+
+    def append_chat(self, speaker, message):
+        self.chat.configure(state="normal")
+        self.chat.insert("end", f"{speaker}:\n{message}\n\n")
+        self.chat.see("end")
+        self.chat.configure(state="disabled")
 
     def process_events(self):
         try:
@@ -156,23 +263,34 @@ class StudioApp:
                 kind = event[0]
                 if kind == "progress":
                     _, name, received, total = event
-                    mb = received / 1024 / 1024
-                    if total:
-                        percent = received * 100 / total
-                        self.status.set(f"{name}: {percent:.0f}% · {mb:.1f} МБ")
-                    else:
-                        self.status.set(f"{name}: загружено {mb:.1f} МБ")
+                    amount = received / 1024 / 1024
+                    self.status.set(f"{name}: {received * 100 / total:.0f}% · {amount:.1f} МБ" if total else f"{name}: {amount:.1f} МБ")
                 elif kind == "done":
-                    _, name, path = event
-                    self.status.set(f"Готово: {name}")
+                    self.status.set("Модель скачана: " + event[1])
                     self.refresh()
                 elif kind == "error":
-                    _, name, error = event
-                    self.status.set(f"Ошибка загрузки: {name}")
-                    messagebox.showerror("AI STUDIO — ошибка загрузки", error)
+                    self.status.set("Ошибка загрузки: " + event[1])
+                    messagebox.showerror("Ошибка загрузки", event[2])
                 elif kind == "unlock":
                     self.busy.discard(event[1])
                     self.refresh()
+                elif kind == "loaded":
+                    _, path, engine = event
+                    self.engine = engine
+                    self.engine_path = path
+                    self.history.clear()
+                    self.status.set("Модель загружена в память. Чат работает офлайн.")
+                    self.append_chat("AI STUDIO", "Модель готова. Можно общаться без интернета.")
+                elif kind == "load_error":
+                    self.status.set("Не удалось загрузить модель")
+                    messagebox.showerror("Ошибка модели", event[1])
+                elif kind == "answer":
+                    self.history.append({"role": "assistant", "content": event[1]})
+                    self.append_chat("ИИ", event[1])
+                    self.status.set("Готово · ответ создан локально")
+                elif kind == "generation_error":
+                    self.status.set("Ошибка генерации")
+                    messagebox.showerror("Ошибка генерации", event[1])
         except queue.Empty:
             pass
         self.root.after(100, self.process_events)
@@ -183,10 +301,6 @@ class StudioApp:
             os.startfile(MODEL_DIR)
         except OSError as exc:
             messagebox.showerror("AI STUDIO", str(exc))
-
-
-def key_name(model):
-    return model["filename"]
 
 
 if __name__ == "__main__":
