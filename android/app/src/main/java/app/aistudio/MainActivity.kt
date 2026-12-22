@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.arm.aichat.AiChat
 import com.arm.aichat.InferenceEngine
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -51,9 +52,17 @@ private fun StudioScreen(context: Context) {
     var selectedModel by remember { mutableStateOf<String?>(null) }
     var prompt by remember { mutableStateOf("") }
     var generating by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
     val messages = remember { mutableStateListOf<Pair<String, String>>() }
     val scope = rememberCoroutineScope()
     val bg = Brush.verticalGradient(listOf(Color(0xFF17152F), Color(0xFF090B16)))
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1500)
+            refreshTick++
+        }
+    }
 
     LaunchedEffect(Unit) {
         try {
@@ -80,7 +89,7 @@ private fun StudioScreen(context: Context) {
                 "Модели" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(models) { model ->
                         val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), model.filename)
-                        val downloaded = file.exists() && file.length() > 0
+                        val downloaded = refreshTick >= 0 && file.exists() && file.length() > 0
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D)), shape = RoundedCornerShape(18.dp)) {
                             Column(Modifier.padding(16.dp)) {
                                 Text(model.name, color = Color.White, fontSize = 19.sp)
