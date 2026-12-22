@@ -1,1 +1,2 @@
 pyinstaller==6.11.1
+llama-cpp-python==0.3.16
