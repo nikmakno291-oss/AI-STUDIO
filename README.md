@@ -4,15 +4,20 @@ AI STUDIO is an Android-first model library with a Windows desktop companion.
 
 ## Windows
 - Browse and download GGUF models inside the application.
-- Load a downloaded GGUF file into the bundled CPU inference runtime (llama-cpp-python).
-- Chat locally; inference does not require an API key or internet connection once the model is downloaded.
-- Model downloads and inference run in background workers; progress and errors are shown in the GUI.
-- The executable is packaged with PyInstaller `--windowed`; no CMD window is opened.
+- Load downloaded GGUF files into the local CPU inference runtime (llama-cpp-python).
+- Chat locally without an API key or internet connection after the model is downloaded.
+- Downloads and inference run in background workers; progress and errors are shown in the GUI.
+- The executable is packaged with PyInstaller `--windowed`; it does not open a CMD window.
 
-Windows model files are stored in `%USERPROFILE%\\AI-STUDIO\\models`. The initial small models are intended for low-resource testing; actual speed and memory use depend on the computer.
+Windows model files are stored in `%USERPROFILE%\\AI-STUDIO\\models`. Speed and memory use depend on the selected model and computer.
 
 ## Android
-The Android app currently provides the model catalog and in-app downloads. **Android local inference is not integrated yet.** The Android chat tab must not be described as a working offline model runner until a native llama.cpp Android runtime is added and tested.
+- The app contains a native llama.cpp runtime module built with the Android NDK and CMake.
+- Downloaded GGUF files are stored in the app's private download directory.
+- The chat screen loads a downloaded model and generates responses locally.
+- The Android native build downloads the llama.cpp source during CMake configuration. The first build therefore needs internet access; model inference after installation and model download is local.
+
+Android native compilation and runtime behavior still require successful CI and on-device verification. Do not treat an unverified build as a tested release.
 
 ## Build
 - Android: open `android/` in Android Studio or use GitHub Actions.
