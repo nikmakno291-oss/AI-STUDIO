@@ -42,6 +42,7 @@ ACCENT = "#9181ff"
 CYAN = "#65d8e8"
 MODEL_DIR = Path.home() / "AI-STUDIO" / "models"
 APPS_DIR = Path.home() / "AI-STUDIO" / "apps"
+GROUPS_FILE = Path.home() / "AI-STUDIO" / "groups.json"
 
 
 class StudioApp:
@@ -58,6 +59,8 @@ class StudioApp:
         self.history: list[dict[str, str]] = []
         self.status = tk.StringVar(value="Библиотека моделей готова")
         self.selected = tk.StringVar()
+        self.groups = self._load_groups()
+        self.active_group = tk.StringVar()
         self._build()
         self.refresh()
         self.root.after(100, self.process_events)
@@ -75,15 +78,19 @@ class StudioApp:
         self.models_panel = tk.Frame(self.root, bg=BG)
         self.apps_panel = tk.Frame(self.root, bg=BG)
         self.chat_panel = tk.Frame(self.root, bg=BG)
+        self.groups_panel = tk.Frame(self.root, bg=BG)
         tk.Button(tabs, text="Библиотека моделей", command=self.show_models,
                   bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left")
         tk.Button(tabs, text="Приложения", command=self.show_apps,
+                  bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left", padx=8)
+        tk.Button(tabs, text="Группы ИИ", command=self.show_groups,
                   bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left", padx=8)
         tk.Button(tabs, text="Чат", command=self.show_chat,
                   bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left", padx=8)
 
         self._build_models()
         self._build_apps()
+        self._build_groups()
         self._build_chat()
 
         footer = tk.Frame(self.root, bg=PANEL, padx=14, pady=10)
@@ -152,6 +159,143 @@ class StudioApp:
             tk.Button(card, text="Открыть папку", command=lambda p=folder: os.startfile(p),
                       bg=ACCENT, fg="white", relief="flat", padx=12, pady=6).pack(anchor="e", pady=(5, 0))
 
+
+    def _load_groups(self):
+        try:
+            data = json.loads(GROUPS_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except (OSError, json.JSONDecodeError):
+            return []
+
+    def _save_groups(self):
+        GROUPS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        GROUPS_FILE.write_text(json.dumps(self.groups, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _build_groups(self):
+        tk.Label(self.groups_panel, text="Группы ИИ", bg=BG, fg=TEXT,
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=(4, 6))
+        tk.Label(self.groups_panel,
+                 text="Создавай рабочие группы, обсуждай проекты и распределяй задачи между участниками.",
+                 bg=BG, fg=MUTED, wraplength=760).pack(anchor="w", pady=(0, 10))
+        create = tk.Frame(self.groups_panel, bg=BG)
+        create.pack(fill="x", pady=(0, 8))
+        self.group_name = tk.Entry(create, bg="#292a48", fg=TEXT, insertbackground=TEXT,
+                                   relief="flat", font=("Segoe UI", 10))
+        self.group_name.pack(side="left", fill="x", expand=True, ipady=9, padx=(0, 8))
+        self.group_name.insert(0, "Новая группа")
+        tk.Button(create, text="Создать группу", command=self.create_group,
+                  bg=ACCENT, fg="white", relief="flat", padx=12, pady=7).pack(side="right")
+        self.group_list = tk.Listbox(self.groups_panel, bg=PANEL, fg=TEXT,
+                                     selectbackground="#514b83", relief="flat", height=4)
+        self.group_list.pack(fill="x", pady=(0, 8))
+        self.group_list.bind("<<ListboxSelect>>", lambda _e: self.select_group())
+        self.group_detail = tk.Frame(self.groups_panel, bg=BG)
+        self.group_detail.pack(fill="both", expand=True)
+        self.refresh_groups()
+
+    def create_group(self):
+        name = self.group_name.get().strip()
+        if not name:
+            messagebox.showinfo("Группы ИИ", "Введи название группы.")
+            return
+        self.groups.append({"name": name, "members": [], "tasks": [], "messages": []})
+        self._save_groups()
+        self.group_name.delete(0, "end")
+        self.refresh_groups()
+        self.group_list.selection_clear(0, "end")
+        self.group_list.selection_set("end")
+        self.select_group()
+
+    def refresh_groups(self):
+        if not hasattr(self, "group_list"):
+            return
+        self.group_list.delete(0, "end")
+        for group in self.groups:
+            self.group_list.insert("end", group.get("name", "Группа"))
+
+    def select_group(self):
+        selection = self.group_list.curselection()
+        if not selection:
+            return
+        self.active_group.set(str(selection[0]))
+        self.render_group()
+
+    def render_group(self):
+        for child in self.group_detail.winfo_children():
+            child.destroy()
+        try:
+            group = self.groups[int(self.active_group.get())]
+        except (ValueError, IndexError):
+            tk.Label(self.group_detail, text="Создай группу, чтобы начать.", bg=BG, fg=MUTED).pack(anchor="w")
+            return
+        members = tk.Frame(self.group_detail, bg=BG)
+        members.pack(fill="x", pady=(0, 8))
+        tk.Label(members, text="Участники:", bg=BG, fg=TEXT).pack(side="left")
+        member_var = tk.StringVar(value=group["members"][0] if group.get("members") else MODELS[0]["name"])
+        member_box = ttk.Combobox(members, textvariable=member_var, state="readonly",
+                                  values=[m["name"] for m in MODELS], width=28)
+        member_box.pack(side="left", padx=8)
+        def add_member():
+            name = member_var.get()
+            if name and name not in group["members"]:
+                group["members"].append(name)
+                self._save_groups()
+                self.render_group()
+        tk.Button(members, text="Добавить ИИ", command=add_member,
+                  bg="#343454", fg=TEXT, relief="flat", padx=10, pady=5).pack(side="left")
+        tk.Label(self.group_detail, text=", ".join(group.get("members", [])) or "Пока нет участников",
+                 bg=BG, fg=MUTED, wraplength=700).pack(anchor="w", pady=(0, 8))
+        tk.Label(self.group_detail, text="Задачи", bg=BG, fg=TEXT,
+                 font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        task_row = tk.Frame(self.group_detail, bg=BG)
+        task_row.pack(fill="x", pady=5)
+        task_entry = tk.Entry(task_row, bg="#292a48", fg=TEXT, insertbackground=TEXT, relief="flat")
+        task_entry.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 8))
+        assignee = tk.StringVar(value=group["members"][0] if group.get("members") else "Вся группа")
+        options = ["Вся группа"] + group.get("members", [])
+        ttk.Combobox(task_row, textvariable=assignee, state="readonly", values=options, width=22).pack(side="left", padx=(0, 8))
+        def add_task():
+            title = task_entry.get().strip()
+            if not title:
+                return
+            group.setdefault("tasks", []).append({"title": title, "assignee": assignee.get(), "status": "Ожидает"})
+            self._save_groups()
+            self.render_group()
+        tk.Button(task_row, text="Поставить", command=add_task,
+                  bg=ACCENT, fg="white", relief="flat", padx=12, pady=6).pack(side="right")
+        for task in group.get("tasks", []):
+            tk.Label(self.group_detail,
+                     text=f"• {task['title']}  —  {task['assignee']} · {task['status']}",
+                     bg=BG, fg=MUTED, wraplength=720, justify="left").pack(anchor="w", pady=2)
+        tk.Label(self.group_detail, text="Общий чат группы", bg=BG, fg=TEXT,
+                 font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(10, 4))
+        chat = tk.Text(self.group_detail, bg=PANEL, fg=TEXT, relief="flat",
+                       wrap="word", height=7, state="normal")
+        chat.pack(fill="both", expand=True)
+        for msg in group.get("messages", []):
+            chat.insert("end", f"{msg['sender']}:\\n{msg['text']}\\n\\n")
+        chat.configure(state="disabled")
+        message_row = tk.Frame(self.group_detail, bg=BG)
+        message_row.pack(fill="x", pady=(6, 0))
+        message_entry = tk.Entry(message_row, bg="#292a48", fg=TEXT, insertbackground=TEXT, relief="flat")
+        message_entry.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 8))
+        def send_group_message():
+            value = message_entry.get().strip()
+            if not value:
+                return
+            group.setdefault("messages", []).append({"sender": "Ты", "text": value})
+            self._save_groups()
+            self.render_group()
+        tk.Button(message_row, text="Отправить", command=send_group_message,
+                  bg=ACCENT, fg="white", relief="flat", padx=12, pady=6).pack(side="right")
+
+    def show_groups(self):
+        self.models_panel.pack_forget()
+        self.apps_panel.pack_forget()
+        self.chat_panel.pack_forget()
+        self.groups_panel.pack(fill="both", expand=True, padx=26, pady=4)
+        self.refresh_groups()
+
     def _build_chat(self):
         tk.Label(self.chat_panel, text="Локальный чат",
                  bg=BG, fg=TEXT, font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=(4, 8))
@@ -177,17 +321,20 @@ class StudioApp:
                   bg=ACCENT, fg="white", relief="flat", padx=16, pady=8).pack(side="right")
 
     def show_models(self):
+        self.groups_panel.pack_forget()
         self.chat_panel.pack_forget()
         self.apps_panel.pack_forget()
         self.models_panel.pack(fill="both", expand=True, padx=26, pady=4)
 
     def show_apps(self):
+        self.groups_panel.pack_forget()
         self.models_panel.pack_forget()
         self.chat_panel.pack_forget()
         self.apps_panel.pack(fill="both", expand=True, padx=26, pady=4)
         self.refresh_apps()
 
     def show_chat(self):
+        self.groups_panel.pack_forget()
         self.apps_panel.pack_forget()
         self.models_panel.pack_forget()
         self.chat_panel.pack(fill="both", expand=True, padx=26, pady=4)
