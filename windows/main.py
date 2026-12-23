@@ -14,6 +14,8 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from ai_workflows import generate_web_project, run_group_task
+
 try:
     from llama_cpp import Llama
 except Exception:
@@ -116,10 +118,37 @@ class StudioApp:
         tk.Label(self.apps_panel,
                  text="Здесь будут приложения, созданные ИИ и собранные в APK или EXE.",
                  bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=760).pack(anchor="w", pady=(0, 10))
+        generator = tk.Frame(self.apps_panel, bg=PANEL, padx=12, pady=10)
+        generator.pack(fill="x", pady=(0, 10))
+        tk.Label(generator, text="Создать приложение по описанию", bg=PANEL, fg=TEXT,
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        self.project_prompt = tk.Entry(generator, bg="#292a48", fg=TEXT, insertbackground=TEXT,
+                                       relief="flat", font=("Segoe UI", 10))
+        self.project_prompt.pack(fill="x", pady=7, ipady=8)
+        self.project_prompt.insert(0, "Создай приложение для заметок")
+        tk.Button(generator, text="Сгенерировать проект", command=self.start_project_generation,
+                  bg=ACCENT, fg="white", relief="flat", padx=12, pady=7).pack(anchor="e")
         self.apps_cards = tk.Frame(self.apps_panel, bg=BG)
         self.apps_cards.pack(fill="both", expand=True)
         tk.Button(self.apps_panel, text="Обновить список", command=self.refresh_apps,
                   bg="#343454", fg=TEXT, relief="flat", padx=12, pady=7).pack(anchor="w", pady=8)
+
+    def start_project_generation(self):
+        prompt = self.project_prompt.get().strip()
+        if not prompt:
+            return
+        if self.engine is None:
+            messagebox.showinfo("AI STUDIO", "Сначала скачай модель и загрузи её в память во вкладке «Чат».")
+            return
+        self.status.set("ИИ создаёт проект…")
+        threading.Thread(target=self.project_worker, args=(prompt,), daemon=True).start()
+
+    def project_worker(self, prompt):
+        try:
+            folder, metadata = generate_web_project(self.engine, prompt, APPS_DIR)
+            self.events.put(("project_done", str(folder), metadata))
+        except Exception as exc:
+            self.events.put(("project_error", str(exc)))
 
     def refresh_apps(self):
         for child in self.apps_cards.winfo_children():
@@ -156,8 +185,14 @@ class StudioApp:
                      wraplength=680, justify="left").pack(anchor="w", pady=(3, 0))
             tk.Label(card, text=f"{platform} · {state}", bg=PANEL, fg=CYAN,
                      font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(5, 0))
-            tk.Button(card, text="Открыть папку", command=lambda p=folder: os.startfile(p),
-                      bg=ACCENT, fg="white", relief="flat", padx=12, pady=6).pack(anchor="e", pady=(5, 0))
+            actions = tk.Frame(card, bg=PANEL)
+            actions.pack(anchor="e", pady=(5, 0))
+            tk.Button(actions, text="Открыть папку", command=lambda p=folder: os.startfile(p),
+                      bg=ACCENT, fg="white", relief="flat", padx=12, pady=6).pack(side="left", padx=4)
+            archive = next(folder.glob("*.zip"), None)
+            if archive:
+                tk.Button(actions, text="Открыть ZIP", command=lambda p=archive: os.startfile(p),
+                          bg="#343454", fg=TEXT, relief="flat", padx=12, pady=6).pack(side="left", padx=4)
 
 
     def _load_groups(self):
@@ -267,6 +302,9 @@ class StudioApp:
             tk.Label(self.group_detail,
                      text=f"• {task['title']}  —  {task['assignee']} · {task['status']}",
                      bg=BG, fg=MUTED, wraplength=720, justify="left").pack(anchor="w", pady=2)
+        tk.Button(self.group_detail, text="Выполнить следующую задачу группой",
+                  command=lambda idx=int(self.active_group.get()): self.run_next_group_task(idx),
+                  bg=ACCENT, fg="white", relief="flat", padx=12, pady=7).pack(anchor="w", pady=(6, 2))
         tk.Label(self.group_detail, text="Общий чат группы", bg=BG, fg=TEXT,
                  font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(10, 4))
         chat = tk.Text(self.group_detail, bg=PANEL, fg=TEXT, relief="flat",
@@ -288,6 +326,30 @@ class StudioApp:
             self.render_group()
         tk.Button(message_row, text="Отправить", command=send_group_message,
                   bg=ACCENT, fg="white", relief="flat", padx=12, pady=6).pack(side="right")
+
+    def run_next_group_task(self, group_index):
+        if self.engine is None:
+            messagebox.showinfo("Группы ИИ", "Сначала загрузи локальную модель во вкладке «Чат».")
+            return
+        group = self.groups[group_index]
+        task = next((item for item in group.get("tasks", []) if item.get("status") == "Ожидает"), None)
+        if task is None:
+            messagebox.showinfo("Группы ИИ", "Нет ожидающих задач. Сначала добавь задачу.")
+            return
+        task["status"] = "Выполняется"
+        self._save_groups()
+        self.render_group()
+        threading.Thread(target=self.group_worker, args=(group_index, task["title"], list(group.get("members", []))), daemon=True).start()
+        self.status.set("Группа выполняет задачу…")
+
+    def group_worker(self, group_index, task_title, members):
+        try:
+            def emit(sender, content):
+                self.events.put(("group_message", group_index, sender, content))
+            final = run_group_task(self.engine, task_title, members, emit)
+            self.events.put(("group_done", group_index, task_title, final))
+        except Exception as exc:
+            self.events.put(("group_error", group_index, task_title, str(exc)))
 
     def show_groups(self):
         self.models_panel.pack_forget()
@@ -495,6 +557,42 @@ class StudioApp:
                 elif kind == "load_error":
                     self.status.set("Не удалось загрузить модель")
                     messagebox.showerror("Ошибка модели", event[1])
+                elif kind == "project_done":
+                    _, folder, metadata = event
+                    self.status.set("Проект создан: " + metadata.get("name", "Приложение"))
+                    self.refresh_apps()
+                    messagebox.showinfo("AI STUDIO", "Проект создан. Исходники и ZIP находятся в:\n" + folder)
+                elif kind == "project_error":
+                    self.status.set("Не удалось создать проект")
+                    messagebox.showerror("Генератор приложений", event[1])
+                elif kind == "group_message":
+                    _, group_index, sender, content = event
+                    self.groups[group_index].setdefault("messages", []).append({"sender": sender, "text": content})
+                    self._save_groups()
+                    if self.active_group.get() == str(group_index):
+                        self.render_group()
+                elif kind == "group_done":
+                    _, group_index, task_title, final = event
+                    for task in self.groups[group_index].get("tasks", []):
+                        if task.get("title") == task_title and task.get("status") == "Выполняется":
+                            task["status"] = "Завершено"
+                            task["result"] = final
+                            break
+                    self.groups[group_index].setdefault("messages", []).append({"sender": "Координатор · итог", "text": final})
+                    self._save_groups()
+                    if self.active_group.get() == str(group_index):
+                        self.render_group()
+                    self.status.set("Группа завершила задачу")
+                elif kind == "group_error":
+                    _, group_index, task_title, error = event
+                    for task in self.groups[group_index].get("tasks", []):
+                        if task.get("title") == task_title and task.get("status") == "Выполняется":
+                            task["status"] = "Ошибка"
+                            task["result"] = error
+                    self._save_groups()
+                    if self.active_group.get() == str(group_index):
+                        self.render_group()
+                    self.status.set("Ошибка выполнения задачи группой: " + error)
                 elif kind == "answer":
                     self.history.append({"role": "assistant", "content": event[1]})
                     self.append_chat("ИИ", event[1])
