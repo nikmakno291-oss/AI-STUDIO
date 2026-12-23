@@ -58,6 +58,33 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  publish-windows:
+    needs: [windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: AI-STUDIO-Windows-EXE
+          path: /tmp/ai-studio-exe
+      - name: Place EXE in repository folder
+        run: |
+          mkdir -p EXE
+          cp /tmp/ai-studio-exe/AI-STUDIO.exe EXE/AI-STUDIO.exe
+      - name: Commit updated EXE
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add EXE/AI-STUDIO.exe
+          if git diff --cached --quiet; then
+            echo "EXE is already up to date"
+          else
+            git commit -m "Publish AI STUDIO Windows EXE"
+            git push
+          fi
+
   publish-binaries:
     needs: [android, windows]
     runs-on: ubuntu-latest
