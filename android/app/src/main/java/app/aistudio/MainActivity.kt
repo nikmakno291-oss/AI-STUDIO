@@ -48,6 +48,15 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun StudioScreen(context: Context) {
     var tab by remember { mutableStateOf("Модели") }
+    var groupNameInput by remember { mutableStateOf("") }
+    var activeGroup by remember { mutableStateOf("") }
+    var groupTaskInput by remember { mutableStateOf("") }
+    var groupMessageInput by remember { mutableStateOf("") }
+    var selectedMember by remember { mutableStateOf(models.first().name) }
+    val groups = remember { mutableStateListOf<String>() }
+    val groupMembers = remember { mutableStateMapOf<String, MutableList<String>>() }
+    val groupTasks = remember { mutableStateMapOf<String, MutableList<String>>() }
+    val groupMessages = remember { mutableStateMapOf<String, MutableList<Pair<String, String>>>() }
     var status by remember { mutableStateOf("Модели скачиваются прямо в приложение") }
     var engine by remember { mutableStateOf<InferenceEngine?>(null) }
     var selectedModel by remember { mutableStateOf<String?>(null) }
@@ -80,7 +89,7 @@ private fun StudioScreen(context: Context) {
             Text("Локальная библиотека ИИ", color = Color(0xFFB8B5D2))
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Модели", "Загрузки", "Приложения", "Чат").forEach { item ->
+                listOf("Модели", "Загрузки", "Приложения", "Группы", "Чат").forEach { item ->
                     FilterChip(selected = tab == item, onClick = { tab = item }, label = { Text(item) })
                 }
             }
@@ -188,6 +197,96 @@ private fun StudioScreen(context: Context) {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+                "Группы" -> {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Text("Группы ИИ", color = Color.White, fontSize = 20.sp)
+                            Text("Создавай команды моделей, назначай задачи и веди общий чат.",
+                                color = Color(0xFFB8B5D2), fontSize = 12.sp)
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(value = groupNameInput, onValueChange = { groupNameInput = it },
+                                modifier = Modifier.fillMaxWidth(), placeholder = { Text("Название новой группы") },
+                                singleLine = true)
+                            Button(enabled = groupNameInput.isNotBlank(), onClick = {
+                                val name = groupNameInput.trim()
+                                if (name !in groups) {
+                                    groups.add(name)
+                                    groupMembers[name] = mutableListOf()
+                                    groupTasks[name] = mutableListOf()
+                                    groupMessages[name] = mutableListOf()
+                                }
+                                activeGroup = name
+                                groupNameInput = ""
+                            }) { Text("Создать группу") }
+                        }
+                        items(groups) { name ->
+                            Card(onClick = { activeGroup = name },
+                                colors = CardDefaults.cardColors(containerColor =
+                                    if (activeGroup == name) Color(0xFF39345F) else Color(0xFF24233D))) {
+                                Text(name, color = Color.White, modifier = Modifier.padding(14.dp))
+                            }
+                        }
+                        if (activeGroup.isNotBlank()) {
+                            item {
+                                Divider(color = Color(0xFF45435F))
+                                Text("Группа: " + activeGroup, color = Color.White, fontSize = 18.sp)
+                                Text("Участники", color = Color(0xFF73DCEB))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    var memberChoice by remember(activeGroup) { mutableStateOf(models.first().name) }
+                                    var expanded by remember { mutableStateOf(false) }
+                                    Box {
+                                        OutlinedButton(onClick = { expanded = true }) { Text(memberChoice) }
+                                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                            models.forEach { model ->
+                                                DropdownMenuItem(text = { Text(model.name) }, onClick = {
+                                                    memberChoice = model.name
+                                                    expanded = false
+                                                })
+                                            }
+                                        }
+                                    }
+                                    Button(onClick = {
+                                        val list = groupMembers[activeGroup] ?: mutableListOf<String>().also { groupMembers[activeGroup] = it }
+                                        if (memberChoice !in list) list.add(memberChoice)
+                                    }) { Text("Добавить ИИ") }
+                                }
+                                Text((groupMembers[activeGroup] ?: emptyList<String>()).joinToString().ifBlank { "Участников пока нет" },
+                                    color = Color(0xFFB8B5D2))
+                                Spacer(Modifier.height(8.dp))
+                                Text("Задачи", color = Color(0xFF73DCEB))
+                                OutlinedTextField(value = groupTaskInput, onValueChange = { groupTaskInput = it },
+                                    modifier = Modifier.fillMaxWidth(), placeholder = { Text("Например: придумай структуру приложения") })
+                                Button(enabled = groupTaskInput.isNotBlank(), onClick = {
+                                    val list = groupTasks[activeGroup] ?: mutableListOf<String>().also { groupTasks[activeGroup] = it }
+                                    list.add("Ожидает · " + groupTaskInput.trim())
+                                    groupTaskInput = ""
+                                }) { Text("Поставить задачу группе") }
+                                (groupTasks[activeGroup] ?: emptyList<String>()).forEach { task ->
+                                    Text("• " + task, color = Color(0xFFB8B5D2))
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text("Общий чат", color = Color(0xFF73DCEB))
+                                (groupMessages[activeGroup] ?: emptyList<Pair<String, String>>()).forEach { (sender, message) ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D))) {
+                                        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                            Text(sender, color = Color(0xFF73DCEB), fontSize = 12.sp)
+                                            Text(message, color = Color.White)
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(value = groupMessageInput, onValueChange = { groupMessageInput = it },
+                                    modifier = Modifier.fillMaxWidth(), placeholder = { Text("Сообщение группе") })
+                                Button(enabled = groupMessageInput.isNotBlank(), onClick = {
+                                    val list = groupMessages[activeGroup] ?: mutableListOf<Pair<String, String>>().also { groupMessages[activeGroup] = it }
+                                    list.add("Ты" to groupMessageInput.trim())
+                                    groupMessageInput = ""
+                                }) { Text("Отправить") }
+                                Text("Пока доступна рабочая доска и общий чат. Автоматический диалог моделей и выполнение задач участниками будут подключены к оркестратору ИИ следующим этапом.",
+                                    color = Color(0xFFB8B5D2), fontSize = 11.sp)
                             }
                         }
                     }
