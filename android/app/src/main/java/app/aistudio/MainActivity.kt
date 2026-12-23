@@ -35,7 +35,7 @@ private val models = listOf(
         "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
     Model("SmolLM2 360M", "Компактная модель · GGUF Q4_K_M", "≈ 250 МБ",
         "smollm2-360m-instruct-q4_k_m.gguf",
-        "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf")
+        "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf")
 )
 
 class MainActivity : ComponentActivity() {
