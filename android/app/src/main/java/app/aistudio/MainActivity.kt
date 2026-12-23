@@ -25,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.File
+import org.json.JSONObject
 
 data class Model(val name: String, val details: String, val size: String, val filename: String, val url: String)
 
@@ -79,7 +80,7 @@ private fun StudioScreen(context: Context) {
             Text("Локальная библиотека ИИ", color = Color(0xFFB8B5D2))
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Модели", "Загрузки", "Чат").forEach { item ->
+                listOf("Модели", "Загрузки", "Приложения", "Чат").forEach { item ->
                     FilterChip(selected = tab == item, onClick = { tab = item }, label = { Text(item) })
                 }
             }
@@ -138,6 +139,54 @@ private fun StudioScreen(context: Context) {
                                             }
                                         }
                                     }) { Text("Запустить") }
+                                }
+                            }
+                        }
+                    }
+                }
+                "Приложения" -> {
+                    val appsRoot = File(context.filesDir, "apps")
+                    val appFolders = appsRoot.listFiles()?.filter { it.isDirectory } ?: emptyList()
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item {
+                            Text("Мои приложения", color = Color.White, fontSize = 20.sp)
+                            Text("Приложения, созданные ИИ. Готовые APK и EXE будут отображаться в этой библиотеке.",
+                                color = Color(0xFFB8B5D2), fontSize = 12.sp)
+                        }
+                        if (appFolders.isEmpty()) {
+                            item {
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D))) {
+                                    Column(Modifier.padding(18.dp)) {
+                                        Text("Пока здесь пусто", color = Color.White, fontSize = 17.sp)
+                                        Text("Когда ИИ создаст проект и он будет собран, приложение появится в этом разделе.",
+                                            color = Color(0xFFB8B5D2))
+                                    }
+                                }
+                            }
+                        } else {
+                            items(appFolders) { folder ->
+                                val metadata = try {
+                                    val meta = File(folder, "app.json")
+                                    if (meta.exists()) JSONObject(meta.readText()) else JSONObject()
+                                } catch (_: Exception) { JSONObject() }
+                                val title = metadata.optString("name", folder.name)
+                                val description = metadata.optString("description", "Приложение, созданное в AI STUDIO")
+                                val binaries = folder.listFiles()?.filter {
+                                    it.isFile && (it.extension.equals("apk", true) || it.extension.equals("exe", true))
+                                } ?: emptyList()
+                                val state = if (binaries.isNotEmpty()) "Готово · " + binaries.joinToString { it.extension.uppercase() }
+                                    else metadata.optString("status", "Проект ещё не собран")
+                                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D)),
+                                    shape = RoundedCornerShape(18.dp)) {
+                                    Column(Modifier.padding(16.dp)) {
+                                        Text(title, color = Color.White, fontSize = 18.sp)
+                                        Text(description, color = Color(0xFFB8B5D2))
+                                        Text(metadata.optString("platform", "Платформа не указана") + " · " + state,
+                                            color = Color(0xFF73DCEB), fontSize = 12.sp)
+                                        binaries.forEach { binary ->
+                                            Text(binary.name, color = Color(0xFFB8B5D2), fontSize = 12.sp)
+                                        }
+                                    }
                                 }
                             }
                         }
