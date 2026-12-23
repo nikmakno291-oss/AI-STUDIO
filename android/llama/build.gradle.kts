@@ -16,7 +16,7 @@ android {
                 arguments += "-DCMAKE_BUILD_TYPE=Release"
                 arguments += "-DGGML_NATIVE=OFF"
                 arguments += "-DGGML_OPENMP=OFF"
-                arguments += "-DGGML_CPU_ALL_VARIANTS=ON"
+                arguments += "-DGGML_CPU_ALL_VARIANTS=OFF"
             }
         }
     }
