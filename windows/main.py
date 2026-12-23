@@ -32,7 +32,7 @@ MODELS = [
         "name": "SmolLM2 360M Instruct",
         "details": "Лёгкая модель · GGUF Q4_K_M · около 250 МБ",
         "filename": "smollm2-360m-instruct-q4_k_m.gguf",
-        "url": "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf",
+        "url": "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf",
     },
 ]
 
