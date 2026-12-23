@@ -251,7 +251,7 @@ private fun StudioScreen(context: Context) {
                                     }
                                     Button(onClick = {
                                         val list = groupMembers[activeGroup] ?: mutableListOf<String>().also { groupMembers[activeGroup] = it }
-                                        if (memberChoice !in list) list.add(memberChoice)
+                                        if (memberChoice !in list) groupMembers[activeGroup] = (list + memberChoice).toMutableList()
                                     }) { Text("Добавить ИИ") }
                                 }
                                 Text((groupMembers[activeGroup] ?: emptyList<String>()).joinToString().ifBlank { "Участников пока нет" },
@@ -262,7 +262,7 @@ private fun StudioScreen(context: Context) {
                                     modifier = Modifier.fillMaxWidth(), placeholder = { Text("Например: придумай структуру приложения") })
                                 Button(enabled = groupTaskInput.isNotBlank(), onClick = {
                                     val list = groupTasks[activeGroup] ?: mutableListOf<String>().also { groupTasks[activeGroup] = it }
-                                    list.add("Ожидает · " + groupTaskInput.trim())
+                                    groupTasks[activeGroup] = (list + ("Ожидает · " + groupTaskInput.trim())).toMutableList()
                                     groupTaskInput = ""
                                 }) { Text("Поставить задачу группе") }
                                 (groupTasks[activeGroup] ?: emptyList<String>()).forEach { task ->
@@ -282,7 +282,7 @@ private fun StudioScreen(context: Context) {
                                     modifier = Modifier.fillMaxWidth(), placeholder = { Text("Сообщение группе") })
                                 Button(enabled = groupMessageInput.isNotBlank(), onClick = {
                                     val list = groupMessages[activeGroup] ?: mutableListOf<Pair<String, String>>().also { groupMessages[activeGroup] = it }
-                                    list.add("Ты" to groupMessageInput.trim())
+                                    groupMessages[activeGroup] = (list + ("Ты" to groupMessageInput.trim())).toMutableList()
                                     groupMessageInput = ""
                                 }) { Text("Отправить") }
                                 Text("Пока доступна рабочая доска и общий чат. Автоматический диалог моделей и выполнение задач участниками будут подключены к оркестратору ИИ следующим этапом.",
