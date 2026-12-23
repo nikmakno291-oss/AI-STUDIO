@@ -29,6 +29,38 @@ import org.json.JSONObject
 
 data class Model(val name: String, val details: String, val size: String, val filename: String, val url: String)
 
+private data class DownloadSnapshot(
+    val status: Int,
+    val downloaded: Long,
+    val total: Long,
+    val reason: Int
+)
+
+private fun queryModelDownload(context: Context, id: Long): DownloadSnapshot? {
+    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val cursor = manager.query(DownloadManager.Query().setFilterById(id))
+    return cursor.use { c ->
+        if (!c.moveToFirst()) null else DownloadSnapshot(
+            status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+            downloaded = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+            total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
+            reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+        )
+    }
+}
+
+private fun downloadFailureText(reason: Int): String = when (reason) {
+    DownloadManager.ERROR_CANNOT_RESUME -> "не удалось продолжить загрузку"
+    DownloadManager.ERROR_DEVICE_NOT_FOUND -> "память устройства недоступна"
+    DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "файл уже существует"
+    DownloadManager.ERROR_FILE_ERROR -> "ошибка записи файла"
+    DownloadManager.ERROR_HTTP_DATA_ERROR -> "ошибка передачи данных"
+    DownloadManager.ERROR_INSUFFICIENT_SPACE -> "недостаточно свободного места"
+    DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "слишком много перенаправлений"
+    DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "сервер отклонил запрос"
+    else -> "ошибка сети или сервера (код $reason)"
+}
+
 private val models = listOf(
     Model("Qwen 2.5 0.5B", "Лёгкая модель · GGUF Q4_K_M", "≈ 400 МБ",
         "qwen2.5-0.5b-instruct-q4_k_m.gguf",
@@ -64,6 +96,7 @@ private fun StudioScreen(context: Context) {
     var generating by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
     val messages = remember { mutableStateListOf<Pair<String, String>>() }
+    val downloadPrefs = remember { context.getSharedPreferences("model_downloads", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val bg = Brush.verticalGradient(listOf(Color(0xFF17152F), Color(0xFF090B16)))
 
@@ -99,28 +132,63 @@ private fun StudioScreen(context: Context) {
                 "Модели" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(models) { model ->
                         val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), model.filename)
-                        val downloaded = refreshTick >= 0 && file.exists() && file.length() > 0
+                        val downloadId = downloadPrefs.getLong("download_" + model.filename, -1L)
+                        val download = if (downloadId > 0L) queryModelDownload(context, downloadId) else null
+                        val downloading = download != null && (
+                            download.status == DownloadManager.STATUS_PENDING ||
+                            download.status == DownloadManager.STATUS_RUNNING ||
+                            download.status == DownloadManager.STATUS_PAUSED
+                        )
+                        val failed = download?.status == DownloadManager.STATUS_FAILED
+                        val downloaded = download?.status == DownloadManager.STATUS_SUCCESSFUL &&
+                            file.exists() && file.length() > 0L
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF24233D)), shape = RoundedCornerShape(18.dp)) {
                             Column(Modifier.padding(16.dp)) {
                                 Text(model.name, color = Color.White, fontSize = 19.sp)
                                 Text(model.details, color = Color(0xFFB8B5D2))
-                                Text(model.size + if (downloaded) " · Скачана" else " · Не скачана", color = Color(0xFF73DCEB))
+                                Text(model.size + when {
+                                    downloaded -> " · Скачана"
+                                    downloading -> " · Загружается"
+                                    failed -> " · Ошибка загрузки"
+                                    else -> " · Не скачана"
+                                }, color = Color(0xFF73DCEB))
+                                if (downloading && download != null && download.total > 0L) {
+                                    val percent = (download.downloaded * 100L / download.total).toInt().coerceIn(0, 100)
+                                    Text("Загрузка: $percent% · ${download.downloaded / 1024 / 1024} из ${download.total / 1024 / 1024} МБ",
+                                        color = Color(0xFFB8B5D2), fontSize = 12.sp)
+                                }
+                                if (failed && download != null) {
+                                    Text("Причина: " + downloadFailureText(download.reason),
+                                        color = Color(0xFFFF9B9B), fontSize = 12.sp)
+                                }
                                 Spacer(Modifier.height(10.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = {
+                                    Button(enabled = !downloading && !downloaded, onClick = {
                                         try {
+                                            file.delete()
                                             val request = DownloadManager.Request(Uri.parse(model.url))
                                                 .setTitle(model.name)
                                                 .setDescription("Загрузка модели AI STUDIO")
                                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                                .setAllowedOverMetered(true)
+                                                .setAllowedOverRoaming(false)
+                                                .addRequestHeader("User-Agent", "AI-STUDIO/0.1")
                                                 .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, model.filename)
                                             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                            manager.enqueue(request)
-                                            status = "Загрузка добавлена: " + model.name
+                                            val newId = manager.enqueue(request)
+                                            downloadPrefs.edit().putLong("download_" + model.filename, newId).apply()
+                                            status = "Загрузка началась: " + model.name
                                         } catch (e: Exception) {
                                             status = "Ошибка загрузки: " + (e.message ?: "ошибка")
                                         }
-                                    }) { Text(if (downloaded) "Скачать ещё раз" else "Скачать") }
+                                    }) {
+                                        Text(when {
+                                            downloaded -> "Скачано"
+                                            downloading -> "Загружается…"
+                                            failed -> "Повторить"
+                                            else -> "Скачать"
+                                        })
+                                    }
                                     Button(enabled = downloaded && !generating, onClick = {
                                         scope.launch {
                                             val localEngine = engine
