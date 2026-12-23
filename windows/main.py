@@ -273,7 +273,7 @@ class StudioApp:
                        wrap="word", height=7, state="normal")
         chat.pack(fill="both", expand=True)
         for msg in group.get("messages", []):
-            chat.insert("end", f"{msg['sender']}:\\n{msg['text']}\\n\\n")
+            chat.insert("end", f"{msg['sender']}:\n{msg['text']}\n\n")
         chat.configure(state="disabled")
         message_row = tk.Frame(self.group_detail, bg=BG)
         message_row.pack(fill="x", pady=(6, 0))
