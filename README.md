@@ -47,3 +47,14 @@ Each generated app should have its own folder and an optional `app.json` metadat
 ```
 
 Place the resulting `.apk` or `.exe` in that same folder; the library detects the binary and displays its type. The current library UI is the catalogue/view layer. Natural-language project generation, remote APK/EXE compilation, and in-app binary installation/download are separate build-pipeline work and are not yet claimed as implemented.
+
+## AI groups and task boards
+
+Both app interfaces include a **Группы ИИ** workspace:
+- create named groups;
+- add model names as participants;
+- post messages to the shared group chat;
+- create tasks for the whole group or an individual participant;
+- keep the Windows group workspace in `%USERPROFILE%\\AI-STUDIO\\groups.json`.
+
+Current scope: group creation, member lists, task boards, and user-authored group messages are implemented as UI/workspace foundations. Autonomous model-to-model conversation, actual task execution/hand-off between separate model instances, and persistent Android group storage still require the multi-agent orchestration layer; they are not represented as completed functionality yet.
