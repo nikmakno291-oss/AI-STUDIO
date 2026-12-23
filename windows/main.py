@@ -5,6 +5,7 @@ llama-cpp-python runs inference locally; no API key or network is used for chat.
 """
 from __future__ import annotations
 
+import json
 import os
 import queue
 import threading
@@ -40,6 +41,7 @@ MUTED = "#aaa9c4"
 ACCENT = "#9181ff"
 CYAN = "#65d8e8"
 MODEL_DIR = Path.home() / "AI-STUDIO" / "models"
+APPS_DIR = Path.home() / "AI-STUDIO" / "apps"
 
 
 class StudioApp:
@@ -71,13 +73,17 @@ class StudioApp:
         tabs = tk.Frame(self.root, bg=BG)
         tabs.pack(fill="x", padx=26, pady=(10, 10))
         self.models_panel = tk.Frame(self.root, bg=BG)
+        self.apps_panel = tk.Frame(self.root, bg=BG)
         self.chat_panel = tk.Frame(self.root, bg=BG)
         tk.Button(tabs, text="Библиотека моделей", command=self.show_models,
                   bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left")
+        tk.Button(tabs, text="Приложения", command=self.show_apps,
+                  bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left", padx=8)
         tk.Button(tabs, text="Чат", command=self.show_chat,
                   bg="#343454", fg=TEXT, relief="flat", padx=14, pady=7).pack(side="left", padx=8)
 
         self._build_models()
+        self._build_apps()
         self._build_chat()
 
         footer = tk.Frame(self.root, bg=PANEL, padx=14, pady=10)
@@ -95,6 +101,56 @@ class StudioApp:
         tk.Label(self.models_panel,
                  text="Для ответа без интернета скачай модель и нажми «Загрузить в память».",
                  bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=760).pack(anchor="w", pady=8)
+
+
+    def _build_apps(self):
+        tk.Label(self.apps_panel, text="Мои приложения", bg=BG, fg=TEXT,
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=(4, 6))
+        tk.Label(self.apps_panel,
+                 text="Здесь будут приложения, созданные ИИ и собранные в APK или EXE.",
+                 bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=760).pack(anchor="w", pady=(0, 10))
+        self.apps_cards = tk.Frame(self.apps_panel, bg=BG)
+        self.apps_cards.pack(fill="both", expand=True)
+        tk.Button(self.apps_panel, text="Обновить список", command=self.refresh_apps,
+                  bg="#343454", fg=TEXT, relief="flat", padx=12, pady=7).pack(anchor="w", pady=8)
+
+    def refresh_apps(self):
+        for child in self.apps_cards.winfo_children():
+            child.destroy()
+        APPS_DIR.mkdir(parents=True, exist_ok=True)
+        entries = []
+        for folder in sorted((p for p in APPS_DIR.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
+            metadata = {}
+            meta_file = folder / "app.json"
+            try:
+                metadata = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.is_file() else {}
+            except (OSError, json.JSONDecodeError):
+                metadata = {}
+            binaries = list(folder.glob("*.exe")) + list(folder.glob("*.apk"))
+            if metadata or binaries:
+                entries.append((folder, metadata, binaries))
+        if not entries:
+            tk.Label(self.apps_cards,
+                     text="Пока нет созданных приложений. После генерации и сборки они появятся здесь.",
+                     bg=BG, fg=MUTED, font=("Segoe UI", 10), wraplength=720,
+                     justify="left").pack(anchor="w", pady=14)
+            return
+        for folder, metadata, binaries in entries:
+            card = tk.Frame(self.apps_cards, bg=PANEL, padx=14, pady=12)
+            card.pack(fill="x", pady=6)
+            name = str(metadata.get("name") or folder.name)
+            description = str(metadata.get("description") or "Приложение, созданное в AI STUDIO")
+            platform = str(metadata.get("platform") or "Платформа не указана")
+            state = ("Готово · " + ", ".join(p.suffix[1:].upper() for p in binaries)
+                     if binaries else str(metadata.get("status") or "Проект ещё не собран"))
+            tk.Label(card, text=name, bg=PANEL, fg=TEXT,
+                     font=("Segoe UI", 11, "bold")).pack(anchor="w")
+            tk.Label(card, text=description, bg=PANEL, fg=MUTED,
+                     wraplength=680, justify="left").pack(anchor="w", pady=(3, 0))
+            tk.Label(card, text=f"{platform} · {state}", bg=PANEL, fg=CYAN,
+                     font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(5, 0))
+            tk.Button(card, text="Открыть папку", command=lambda p=folder: os.startfile(p),
+                      bg=ACCENT, fg="white", relief="flat", padx=12, pady=6).pack(anchor="e", pady=(5, 0))
 
     def _build_chat(self):
         tk.Label(self.chat_panel, text="Локальный чат",
@@ -122,9 +178,17 @@ class StudioApp:
 
     def show_models(self):
         self.chat_panel.pack_forget()
+        self.apps_panel.pack_forget()
         self.models_panel.pack(fill="both", expand=True, padx=26, pady=4)
 
+    def show_apps(self):
+        self.models_panel.pack_forget()
+        self.chat_panel.pack_forget()
+        self.apps_panel.pack(fill="both", expand=True, padx=26, pady=4)
+        self.refresh_apps()
+
     def show_chat(self):
+        self.apps_panel.pack_forget()
         self.models_panel.pack_forget()
         self.chat_panel.pack(fill="both", expand=True, padx=26, pady=4)
         self.refresh()
