@@ -28,3 +28,22 @@ GitHub Actions runs on pushes to the default branch, manual dispatch, and versio
 
 ## Model licensing
 Model weights are hosted by their respective publishers. Review each model's license and terms before use or redistribution. AI STUDIO downloads model files for the user; model weights are not bundled.
+
+## AI-generated apps library
+
+AI STUDIO includes a **My Apps / Приложения** section on Windows and Android. It reads generated app folders from:
+- Windows: `%USERPROFILE%\\AI-STUDIO\\apps`
+- Android: the app-private `files/apps` directory.
+
+Each generated app should have its own folder and an optional `app.json` metadata file, for example:
+
+```json
+{
+  "name": "Notes",
+  "description": "A simple notes application",
+  "platform": "Android",
+  "status": "Build complete"
+}
+```
+
+Place the resulting `.apk` or `.exe` in that same folder; the library detects the binary and displays its type. The current library UI is the catalogue/view layer. Natural-language project generation, remote APK/EXE compilation, and in-app binary installation/download are separate build-pipeline work and are not yet claimed as implemented.
